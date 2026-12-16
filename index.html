@@ -204,22 +204,23 @@ function analyse(models) {
       const all = k => per.map(p => p[k]);
       const suns = nums(all("sun"));
       const sunMean = mean(suns), spread = suns.length > 1 ? Math.max(...suns) - Math.min(...suns) : null;
-      const precip = maxN(all("precip")), prob = maxN(all("prob")), gust = maxN(all("gust")), code = maxN(all("code"));
-      const feels = mean(all("feels"));
+      // A missing value becomes NaN, which fails every comparison below.
+      const [precip, prob, gust, code] = ["precip", "prob", "gust", "code"].map(k => maxN(all(k)) ?? NaN);
+      const feels = mean(all("feels")) ?? NaN;
 
       // Comfort / safety multiplier, with a reason for each penalty.
       let comfort = 1; const flags = [];
-      if (isNum(code) && code >= 95) { comfort = 0; flags.push("thunderstorm risk"); }
-      if ((isNum(precip) && precip >= 0.5) || (isNum(prob) && prob >= 60)) { comfort *= 0.15; flags.push("rain likely"); }
-      else if ((isNum(precip) && precip >= 0.1) || (isNum(prob) && prob >= 35)) { comfort *= 0.5; flags.push("showers possible"); }
-      else if (isNum(prob) && prob >= 20) { comfort *= 0.85; flags.push(Math.round(prob) + "% rain chance"); }
-      if (isNum(gust) && gust >= 65) { comfort = 0; flags.push("dangerous gusts"); }
-      else if (isNum(gust) && gust >= 50) { comfort *= 0.6; flags.push("strong gusts"); }
-      else if (isNum(gust) && gust >= 40) { comfort *= 0.9; flags.push("gusts to " + Math.round(gust) + " km/h"); }
-      if (isNum(feels) && feels >= 34) { comfort = 0; flags.push("too hot for Lila"); }
-      else if (isNum(feels) && feels >= 30) { comfort *= 0.6; flags.push("hot: check pavement"); }
-      else if (isNum(feels) && feels >= 27) { comfort *= 0.85; flags.push("warm (feels " + Math.round(feels) + "°)"); }
-      if (isNum(feels) && feels <= 2) { comfort *= 0.85; flags.push("cold"); }
+      if (code >= 95) { comfort = 0; flags.push("thunderstorm risk"); }
+      if (precip >= 0.5 || prob >= 60) { comfort *= 0.15; flags.push("rain likely"); }
+      else if (precip >= 0.1 || prob >= 35) { comfort *= 0.5; flags.push("showers possible"); }
+      else if (prob >= 20) { comfort *= 0.85; flags.push(Math.round(prob) + "% rain chance"); }
+      if (gust >= 65) { comfort = 0; flags.push("dangerous gusts"); }
+      else if (gust >= 50) { comfort *= 0.6; flags.push("strong gusts"); }
+      else if (gust >= 40) { comfort *= 0.9; flags.push("gusts to " + Math.round(gust) + " km/h"); }
+      if (feels >= 34) { comfort = 0; flags.push("too hot for Lila"); }
+      else if (feels >= 30) { comfort *= 0.6; flags.push("hot: check pavement"); }
+      else if (feels >= 27) { comfort *= 0.85; flags.push("warm (feels " + Math.round(feels) + "°)"); }
+      if (feels <= 2) { comfort *= 0.85; flags.push("cold"); }
       const lowSun = elevMid < CONFIG.lowSunDeg && elevMid > -1;
       const terrain = lowSun ? 0.65 : 1;
       if (lowSun) flags.push("low sun: may be blocked by hills/buildings");
@@ -233,12 +234,7 @@ function analyse(models) {
         passed: t1 - 30 * 60e3 <= nowLocal });
     }
 
-    // Solar noon splits the day into a morning and an afternoon half.
-    let solarNoon = dayStart + 12 * 3600e3, top = -99;
-    for (let m = 540; m <= 960; m += 2) {
-      const t = dayStart + m * 60e3, e = elev(t);
-      if (e > top) { top = e; solarNoon = t; }
-    }
+    const solarNoon = (sunrise + sunset) / 2; // splits the day into a morning and an afternoon half
     const hours = slots.filter(s => s.daylight);
     const am = hours.filter(s => s.t0 + 1800e3 < solarNoon), pm = hours.filter(s => s.t0 + 1800e3 >= solarNoon);
     const ahead = half => half.filter(s => !s.passed);
@@ -251,8 +247,7 @@ function analyse(models) {
     const walk1 = pair ? pair.a : bestOf(A), walk2 = pair ? pair.b : bestOf(B);
     [walk1, walk2].forEach((w, i) => {
       if (!w) return;
-      w.why = explainPick(w, [am, pm][i]);
-      if (hourState(w) === "no") { delete w.range; w.why = "No sunny hour expected. This is the best one available."; }
+      w.why = hourState(w) === "no" ? "No sunny hour expected. This is the best one available." : explainPick(w, [am, pm][i]);
     });
     // Keep "any time" ranges at least an hour clear of the other walk.
     if (walk1 && walk1.range && walk2 && hourState(walk2) !== "no") walk1.range[1] = Math.min(walk1.range[1], walk2.t0 - 3600e3);
