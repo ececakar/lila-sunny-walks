@@ -25,12 +25,12 @@
 html,body{margin:0;background:var(--bg);color:var(--ink);
   font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;cursor:pointer}
-.wrap{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;gap:18px;touch-action:pan-y;
+.wrap{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;gap:18px;touch-action:pan-y;overflow-x:hidden;overflow-x:clip;
   padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 20px)
           calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 20px)}
 .top{display:flex;align-items:center;justify-content:space-between}
 .seg{display:flex;background:var(--soft);border-radius:999px;padding:4px;gap:4px}
-.seg button{border:0;border-radius:999px;padding:10px 18px;background:transparent;color:var(--muted);font-weight:500;font-size:15px}
+.seg button{border:0;border-radius:999px;min-height:44px;padding:0 18px;background:transparent;color:var(--muted);font-weight:500;font-size:15px}
 .seg button.on{background:var(--ink);color:var(--bg);font-weight:600}
 .round{width:44px;height:44px;border:0;border-radius:999px;background:var(--soft);display:flex;align-items:center;justify-content:center}
 .round svg{stroke:var(--ink)}
@@ -38,7 +38,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 .note{font-size:13px;color:var(--warn);background:var(--warn-bg);border-radius:12px;padding:8px 12px}
 .walks{display:flex;flex-direction:column;gap:18px}
 .card{width:100%;text-align:left;border:0;background:var(--card);border-radius:24px;padding:22px 22px 20px;
-  display:flex;flex-direction:column;gap:10px}
+  display:flex;flex-direction:column;gap:10px;position:relative}
+.card[data-walk]::after{content:"";position:absolute;top:26px;right:24px;width:7px;height:7px;
+  border:solid var(--muted);border-width:2px 2px 0 0;transform:rotate(45deg);opacity:.6} /* "opens details" chevron */
 .card.best{box-shadow:0 0 0 2px var(--sun) inset}
 .card.done{opacity:.45}
 .lbl{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -51,19 +53,20 @@ button{font:inherit;color:inherit;cursor:pointer}
 .cells{display:flex;gap:3px}
 .cell{flex:1;height:40px;border-radius:6px;position:relative}
 .cell.pick{box-shadow:0 0 0 2px var(--ink)}
-.cell i{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:999px;background:var(--rain)}
-.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
-.legend{display:flex;justify-content:center;gap:16px;font-size:12px;color:var(--muted)}
-.legend span{display:flex;align-items:center;gap:6px}
-.legend b{width:10px;height:10px;border-radius:3px;display:inline-block}
+.cell.past{opacity:.35}
+.cell i,.legend i{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:999px;background:var(--rain)}
+.now{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:2px;background:var(--ink)}
+.hrs{display:flex;gap:3px;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hrs span{flex:1;text-align:center}
+.legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;font-size:11px;color:var(--muted);opacity:.75;margin-top:4px}
+.legend span{display:flex;align-items:center;gap:5px}
+.legend b{width:9px;height:9px;border-radius:3px;position:relative}
+.legend i{position:static}
+.legend .now{position:static;width:2px;height:11px}
 .foot{margin-top:auto;text-align:center;font-size:15px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
 .foot small{font-size:11px}
 .foot a{color:inherit}
 .loading{padding:80px 0;text-align:center;color:var(--muted)}
-/* day change: slide in from the side of the swipe */
-.in-l{animation:inL .22s ease-out}.in-r{animation:inR .22s ease-out}
-@keyframes inL{from{transform:translateX(40px);opacity:0}}
-@keyframes inR{from{transform:translateX(-40px);opacity:0}}
 /* details sheet */
 .veil{position:fixed;inset:0;background:rgba(20,16,10,.4);display:none;align-items:flex-end;justify-content:center;z-index:9}
 .veil.open{display:flex}
@@ -259,7 +262,7 @@ function analyse(models) {
     });
 
     const temps = slots.map(s => s.temp);
-    return { sunrise, sunset, hours, walk1, walk2, halves: [ahead(am), ahead(pm)],
+    return { now: nowLocal, sunrise, sunset, hours, walk1, walk2, halves: [ahead(am), ahead(pm)],
       tmin: minN(temps), tmax: maxN(temps), wind: mean(hours.map(s => s.wind)) };
   });
 }
@@ -363,7 +366,7 @@ function statusText(s, st, half) {
 
 function card(label, s, key, isBest, half) {
   if (!s) return `<div class="card"><div class="lbl">${label}</div><div class="time">—</div></div>`;
-  const st = hourState(s), c = st === "no" ? "" : chip(s);
+  const st = hourState(s), c = st === "no" || s.passed ? "" : chip(s); // no warnings for a walk that's done
   return `<button class="card ${isBest ? "best" : ""} ${s.passed ? "done" : ""}" data-walk="${key}" aria-label="${label} walk details">
     <div class="lbl">${label}${s.passed ? " · done" : s.range ? " · any time" : ""}</div>
     <div class="time">${span(s)}</div>
@@ -403,20 +406,25 @@ function render() {
     if (s.range && !s.passed) d.hours.forEach(x => { if (x.t0 >= s.range[0] && x.t1 <= s.range[1]) picked.add(x.h); });
     else picked.add(s.h);
   });
-  const cells = d.hours.map(s => `<div class="cell ${picked.has(s.h) ? "pick" : ""}" style="background:${COLOR[hourState(s)]}" title="${hhmm(s.t0)}">${isRainy(s) ? "<i></i>" : ""}</div>`).join("");
+  const cells = d.hours.map(s => {
+    const past = s.t1 <= d.now, nowIn = s.t0 <= d.now && d.now < s.t1;
+    return `<div class="cell ${picked.has(s.h) ? "pick" : ""} ${past ? "past" : ""}" style="background:${COLOR[hourState(s)]}">`
+      + (isRainy(s) && !past ? "<i></i>" : "") + (nowIn ? `<b class="now" style="left:${(d.now - s.t0) / 36e3}%"></b>` : "") + "</div>";
+  }).join("");
+  const hrs = d.hours.map(s => `<span>${hhmm(s.t0).slice(0, 2)}</span>`).join("");
 
   $("app").innerHTML = `
     <div class="tl">
       <div class="cells">${cells}</div>
-      <div class="ends"><span>↑ ${hhmm(d.sunrise)}</span><span>↓ ${hhmm(d.sunset)}</span></div>
-      <div class="legend"><span><b style="background:var(--sun)"></b>sunny</span><span><b style="background:var(--maybe)"></b>maybe</span><span><b style="background:var(--no)"></b>no sun</span></div>
+      <div class="hrs">${hrs}</div>
+      <div class="legend"><span><b style="background:var(--sun)"></b>sunny</span><span><b style="background:var(--maybe)"></b>maybe</span><span><b style="background:var(--no)"></b>no sun</span><span><i></i>rain</span><span><b style="box-shadow:0 0 0 1.5px var(--ink)"></b>walk</span><span><b class="now"></b>now</span></div>
     </div>
     <div class="walks">
       ${card("Morning", d.walk1, 1, d.walk1 === best, d.halves[0])}
       ${card("Afternoon", d.walk2, 2, d.walk2 === best, d.halves[1])}
     </div>`;
   $("app").querySelectorAll("[data-walk]").forEach(b => b.onclick = () => openSheet(+b.dataset.walk));
-  $("foot").innerHTML = `<div>${r0(d.tmin)}–${r0(d.tmax)}° · wind ${r0(d.wind)} km/h</div>
+  $("foot").innerHTML = `<div>↑ ${hhmm(d.sunrise)} · ↓ ${hhmm(d.sunset)} · ${r0(d.tmin)}–${r0(d.tmax)}° · wind ${r0(d.wind)} km/h</div>
     <small>Data: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0)</small>`;
 }
 
@@ -434,10 +442,10 @@ function openSheet(n) {
     <div class="bar"><span>Sun</span><div class="track"><div class="fill" style="width:${sun}%"></div></div><span>${sun}%</span></div>
     <div class="tiles">
       <div class="tile"><small>Cloud</small><b>${r0(s.cc)}%</b></div>
-      <div class="tile ${isNum(s.feels) && (s.feels >= 30 || s.feels <= 2) ? "warn" : ""}"><small>Feels</small><b>${r0(s.feels)}°</b></div>
-      <div class="tile ${isNum(s.gust) && s.gust >= 40 ? "warn" : ""}"><small>Gusts</small><b>${r0(s.gust)} km/h</b></div>
+      <div class="tile ${!s.passed && (s.feels >= 30 || s.feels <= 2) ? "warn" : ""}"><small>Feels</small><b>${r0(s.feels)}°</b></div>
+      <div class="tile ${!s.passed && s.gust >= 40 ? "warn" : ""}"><small>Gusts</small><b>${r0(s.gust)} km/h</b></div>
     </div>
-    ${isRainy(s) ? `<div class="note">${isNum(s.prob) ? r0(s.prob) + "% chance of rain" : "Rain possible"}</div>` : ""}
+    ${isRainy(s) && !s.passed ? `<div class="note">${isNum(s.prob) ? r0(s.prob) + "% chance of rain" : "Rain possible"}</div>` : ""}
     <a href="${WINDY}">Open in Windy</a>`;
   $("veil").classList.add("open");
   $("close").onclick = closeSheet;
@@ -445,15 +453,25 @@ function openSheet(n) {
 function closeSheet() { $("veil").classList.remove("open"); }
 const sheetOpen = () => $("veil").classList.contains("open");
 
-/* Switch day (tabs, swipe, arrow keys), sliding the new day in from the side it came from. */
+/* Switch day (tabs, swipe, arrow keys): the day slides out to one side and the next slides in from the other. */
+const app = $("app"), wrap = document.querySelector(".wrap");
+let busy = false;
+function slide(x, ms, then) {
+  app.style.transition = ms ? `transform ${ms}ms cubic-bezier(.25,.8,.25,1)` : "none";
+  app.style.transform = x ? `translateX(${x}px)` : "";
+  if (then) setTimeout(then, ms);
+}
 function goDay(i) {
   i = clamp(i, 0, DAYS.length - 1);
-  if (i === state.dayIndex) return;
-  const dir = i > state.dayIndex ? "in-l" : "in-r";
-  state.dayIndex = i;
-  render();
-  const app = $("app");
-  app.classList.remove("in-l", "in-r"); void app.offsetWidth; app.classList.add(dir); // restart the animation
+  if (busy) return;
+  if (i === state.dayIndex) return slide(0, 250); // nothing further: spring back
+  busy = true;
+  const side = i > state.dayIndex ? -1 : 1, w = wrap.clientWidth;
+  slide(side * w, 160, () => {
+    state.dayIndex = i; render();
+    slide(-side * w, 0); void app.offsetWidth; // jump to the other side, then glide in
+    slide(0, 280, () => busy = false);
+  });
 }
 
 /* ================== events ================== */
@@ -463,19 +481,27 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") closeSheet();
   else if (!sheetOpen() && (e.key === "ArrowRight" || e.key === "ArrowLeft")) goDay(state.dayIndex + (e.key === "ArrowRight" ? 1 : -1));
 });
-// Swipe left for the next day, right for the previous one. Short, slow or mostly vertical swipes are ignored.
-let touch = null;
-const wrap = document.querySelector(".wrap");
+// Swipe: the day follows the finger. Let go past a quarter of the width, or flick, to change day; otherwise it springs back.
+let drag = null;
 wrap.addEventListener("touchstart", e => {
-  touch = e.touches.length === 1 && !sheetOpen() ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+  drag = e.touches.length === 1 && !sheetOpen() && !busy ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dx: 0, side: null } : null;
 }, { passive: true });
-wrap.addEventListener("touchend", e => {
-  if (!touch) return;
-  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
-  const quick = Date.now() - touch.t < 800;
-  touch = null;
-  if (quick && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) goDay(state.dayIndex + (dx < 0 ? 1 : -1));
+wrap.addEventListener("touchmove", e => {
+  if (!drag) return;
+  const dx = e.touches[0].clientX - drag.x, dy = e.touches[0].clientY - drag.y;
+  if (drag.side === null && Math.hypot(dx, dy) > 10) drag.side = Math.abs(dx) > Math.abs(dy); // decided once: swipe or scroll
+  if (!drag.side) return;
+  const edge = dx > 0 ? state.dayIndex === 0 : state.dayIndex === DAYS.length - 1;
+  slide(drag.dx = edge ? dx / 4 : dx, 0); // resists where there is no day to go to
 }, { passive: true });
+const endDrag = () => {
+  if (!drag || !drag.side) return (drag = null);
+  const { dx, t } = drag; drag = null;
+  const flick = Math.abs(dx) > 30 && Math.abs(dx) / (Date.now() - t) > 0.3;
+  goDay(flick || Math.abs(dx) > wrap.clientWidth / 4 ? state.dayIndex + (dx < 0 ? 1 : -1) : state.dayIndex);
+};
+wrap.addEventListener("touchend", endDrag);
+wrap.addEventListener("touchcancel", endDrag);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(false); });
 // Re-draw every 5 minutes so passed walks update while the app stays open.
 setInterval(() => { if (document.visibilityState === "visible" && !sheetOpen()) render(); }, 5 * 60000);
