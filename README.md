@@ -46,7 +46,7 @@ On screen, the hourly timeline sits at the top, and each hour is coloured by how
 - **Pale yellow (maybe):** only one model expects sun.
 - **Grey (no sun):** neither model expects sun, or there is rain or an unsafe condition.
 
-Low sun drops an hour one level. Each walk card carries the same colour as a small square, so its certainty reads at a glance. When several hours are about equally good, the card shows a range marked "any time". Tap a walk to see why it was chosen, its sun percentage (from the more cautious model), cloud, feels-like temperature and gusts. Swipe left or right, or use the arrow keys on a Mac, to switch between today and tomorrow.
+Low sun drops an hour one level. Each walk card carries the same colour as a small square, so its certainty reads at a glance. When several hours are about equally good, the card shows a range marked "any time". Cards are named by the time of day (morning, midday, afternoon or evening), and walk times always fall between sunrise and sunset. Tap a walk to see why it was chosen, its sun percentage (a range when the two models differ), cloud, feels-like temperature and gusts. Swipe left or right, or use the arrow keys on a Mac, to switch between today and tomorrow.
 
 ## Maintenance
 - **Model IDs:** Open-Meteo moved DWD models to native grids at the end of November 2026, and model IDs can change again. The app tries IDs in order:

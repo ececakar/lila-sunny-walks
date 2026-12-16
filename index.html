@@ -50,10 +50,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 .sq{width:14px;height:14px;border-radius:4px;flex:none}
 .chip{font-size:13px;font-weight:600;color:var(--warn);background:var(--warn-bg);border-radius:999px;padding:5px 10px}
 .tl{display:flex;flex-direction:column;gap:8px;margin-bottom:22px}
-.cells{display:flex;gap:3px}
+.cells{display:flex;gap:3px;align-items:flex-end;height:40px}
 .cell{flex:1;height:40px;border-radius:6px;position:relative}
 .cell.pick{box-shadow:0 0 0 2px var(--ink)}
-.cell.past{opacity:.35}
+.cell.past{height:8px} /* past hours shrink to a strip, keeping their colour */
 .cell i,.legend i{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:999px;background:var(--rain)}
 .now{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:2px;background:var(--ink)}
 .hrs{display:flex;gap:3px;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -81,7 +81,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .bar span:first-child{width:40px;color:var(--muted)}
 .bar .track{flex:1;height:10px;border-radius:999px;background:var(--soft)}
 .bar .fill{height:10px;border-radius:999px;background:var(--sun)}
-.bar span:last-child{width:44px;text-align:right;font-weight:600}
+.bar span:last-child{min-width:44px;text-align:right;font-weight:600}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .tile{background:var(--card);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:4px}
 .tile small{font-size:12px;color:var(--muted)}
@@ -234,6 +234,7 @@ function analyse(models) {
       slots.push({ t0, t1, h, daylight, lowSun, per, sunMean, spread, precip, prob, gust, feels, comfort, terrain, flags,
         cc: mean(all("cc")), temp: mean(all("temp")), wind: mean(all("wind")),
         score, rank: score + (comfort ? 1e-4 * (comfort + 0.1 * (sunMean ?? 0)) : 0), // tie-break: safest, then driest, then brightest
+        from: Math.max(t0, sunrise), to: Math.min(t1, sunset), // shown times stay within daylight
         passed: t1 - 30 * 60e3 <= nowLocal });
     }
 
@@ -258,7 +259,10 @@ function analyse(models) {
     [walk1, walk2].forEach(w => {
       if (!w || !w.range) return;
       if (w.range[1] - w.range[0] <= 3600e3) { delete w.range; w.why = "About as good as the hours next to it; either works."; }
-      else w.why = `Any time ${hhmm(w.range[0])}–${hhmm(w.range[1])} looks about equally good.`;
+      else {
+        w.range = [Math.max(w.range[0], sunrise), Math.min(w.range[1], sunset)];
+        w.why = `Any time ${hhmm(w.range[0])}–${hhmm(w.range[1])} looks about equally good.`;
+      }
     });
 
     const temps = slots.map(s => s.temp);
@@ -275,7 +279,7 @@ const minSun = s => minN(s.per.map(p => p.sun)) ?? 0; // the more cautious model
 function explainPick(c, half) {
   const pool = half.filter(s => s.score > 0 && (c.passed || !s.passed));
   const r = bestOf(pool.filter(s => s !== c));
-  if (!r) return "Only usable window in this part of the day.";
+  if (!r) return `The only usable hour${!c.passed && half.some(s => s.passed) ? " left" : ""} in this part of the day.`;
   const R = hhmm(r.t0), pc = v => Math.round(v * 100) + "%", TIE = 0.03;
   if (r.score > c.score + 1e-6) return `${R} scores higher but is less than ${CONFIG.minGapHours} h from the other walk.`;
   const cat = x => x.replace(/[\d%°()]+/g, "").split(":")[0].trim();
@@ -309,10 +313,10 @@ function hourState(s) {
   return ["no", "maybe", "sun"][lvl];
 }
 const isRainy = s => (isNum(s.prob) && s.prob >= 35) || (isNum(s.precip) && s.precip >= 0.1);
-/* The most important warning as one word, or "". Only shown on sunny or maybe hours, which are never unsafe. */
+/* The most important warning in a word or two, or "". Only shown on sunny or maybe hours, which are never unsafe. */
 function chip(s) {
   const f = s.flags.join("|");
-  return /strong gusts/.test(f) ? "Windy" : /hot:/.test(f) ? "Hot" : /gusts to/.test(f) ? "Gusty"
+  return /strong gusts/.test(f) ? "Strong gusts" : /hot:/.test(f) ? "Hot" : /gusts to/.test(f) ? "Gusts"
     : /showers|rain chance/.test(f) ? "Showers" : /warm/.test(f) ? "Warm" : /cold/.test(f) ? "Cold" : "";
 }
 
@@ -351,7 +355,10 @@ function restore() {
 
 /* ================== screen ================== */
 const COLOR = { sun: "var(--sun)", maybe: "var(--maybe)", no: "var(--no)" };
-const span = s => s.range && !s.passed ? `${hhmm(s.range[0])}–${hhmm(s.range[1])}` : `${hhmm(s.t0)}–${hhmm(s.t1)}`;
+const times = s => (s.range && !s.passed ? s.range : [s.from, s.to]);
+const span = s => times(s).map(hhmm).join("–");
+const partOf = s => { const h = new Date((times(s)[0] + times(s)[1]) / 2).getUTCHours(); // named by the clock
+  return h < 12 ? "Morning" : h < 14 ? "Midday" : h < 18 ? "Afternoon" : "Evening"; };
 let current = null; // the day on screen, for the details sheet
 
 function statusText(s, st, half) {
@@ -364,7 +371,8 @@ function statusText(s, st, half) {
   return last < Math.max(...half.map(x => x.t1)) ? `No sun · rain until about ${hhmm(last)}` : "No sun · rain likely";
 }
 
-function card(label, s, key, isBest, half) {
+function card(s, key, isBest, half) {
+  const label = s ? partOf(s) : key === 1 ? "Morning" : "Afternoon";
   if (!s) return `<div class="card"><div class="lbl">${label}</div><div class="time">—</div></div>`;
   const st = hourState(s), c = st === "no" || s.passed ? "" : chip(s); // no warnings for a walk that's done
   return `<button class="card ${isBest ? "best" : ""} ${s.passed ? "done" : ""}" data-walk="${key}" aria-label="${label} walk details">
@@ -420,8 +428,8 @@ function render() {
       <div class="legend"><span><b style="background:var(--sun)"></b>sunny</span><span><b style="background:var(--maybe)"></b>maybe</span><span><b style="background:var(--no)"></b>no sun</span><span><i></i>rain</span><span><b style="box-shadow:0 0 0 1.5px var(--ink)"></b>walk</span><span><b class="now"></b>now</span></div>
     </div>
     <div class="walks">
-      ${card("Morning", d.walk1, 1, d.walk1 === best, d.halves[0])}
-      ${card("Afternoon", d.walk2, 2, d.walk2 === best, d.halves[1])}
+      ${card(d.walk1, 1, d.walk1 === best, d.halves[0])}
+      ${card(d.walk2, 2, d.walk2 === best, d.halves[1])}
     </div>`;
   $("app").querySelectorAll("[data-walk]").forEach(b => b.onclick = () => openSheet(+b.dataset.walk));
   $("foot").innerHTML = `<div>↑ ${hhmm(d.sunrise)} · ↓ ${hhmm(d.sunset)} · ${r0(d.tmin)}–${r0(d.tmax)}° · wind ${r0(d.wind)} km/h</div>
@@ -431,15 +439,15 @@ function render() {
 function openSheet(n) {
   const s = n === 1 ? current.walk1 : current.walk2;
   if (!s) return;
-  const sun = Math.round(minSun(s) * 100);
+  const lo = Math.round(minSun(s) * 100), hi = Math.round((maxN(s.per.map(p => p.sun)) ?? 0) * 100); // the two models
   $("sheet").innerHTML = `
     <div class="grab"></div>
     <div class="sh">
-      <div><div class="lbl">${n === 1 ? "Morning" : "Afternoon"} walk</div><div class="time">${span(s)}</div></div>
+      <div><div class="lbl">${partOf(s)} walk</div><div class="time">${span(s)}</div></div>
       <button class="round" id="close" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     ${s.why ? `<p class="why">${s.why}</p>` : ""}
-    <div class="bar"><span>Sun</span><div class="track"><div class="fill" style="width:${sun}%"></div></div><span>${sun}%</span></div>
+    <div class="bar"><span>Sun</span><div class="track"><div class="fill" style="width:${hi}%;background:linear-gradient(90deg,var(--sun) ${hi ? lo / hi * 100 : 0}%,var(--maybe) 0)"></div></div><span>${lo === hi ? lo : lo + "–" + hi}%</span></div>
     <div class="tiles">
       <div class="tile"><small>Cloud</small><b>${r0(s.cc)}%</b></div>
       <div class="tile ${!s.passed && (s.feels >= 30 || s.feels <= 2) ? "warn" : ""}"><small>Feels</small><b>${r0(s.feels)}°</b></div>
@@ -450,7 +458,7 @@ function openSheet(n) {
   $("veil").classList.add("open");
   $("close").onclick = closeSheet;
 }
-function closeSheet() { $("veil").classList.remove("open"); }
+function closeSheet() { $("veil").classList.remove("open"); document.activeElement.blur(); } // no focus ring left on the card
 const sheetOpen = () => $("veil").classList.contains("open");
 
 /* Switch day (tabs, swipe, arrow keys): the day slides out to one side and the next slides in from the other. */
